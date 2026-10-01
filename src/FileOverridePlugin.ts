@@ -54,7 +54,7 @@ export class FileOverridePlugin {
       (
         request: ResolveRequest,
         context: any,
-        callback: (err?: Error, result?: any) => void
+        callback: (err?: Error, result?: any) => void,
       ) => {
         // Bypass the resolver if already processed
         if ((request as any)._fileOverrideResolveProcessed) return callback();
@@ -78,7 +78,7 @@ export class FileOverridePlugin {
             console.log(
               `[FileOverridePlugin] Import from _internal file, skipping override:`,
               `\n  Issuer: ${issuerPath}`,
-              `\n  Import: ${importPath}`
+              `\n  Import: ${importPath}`,
             );
           }
           return callback();
@@ -98,21 +98,21 @@ export class FileOverridePlugin {
         // Get the file's path relative to the source folder
         const relativeSourcePath = absoluteSourcePath.replace(
           new RegExp(`^.*${this.sourcePath}/`),
-          ""
+          "",
         );
 
         // Check for an override in the override folder
         const overrideFilePath = path.resolve(
           process.cwd(),
           this.overridePath,
-          relativeSourcePath
+          relativeSourcePath,
         );
 
         if (!this.doesFileExist(overrideFilePath)) return callback();
 
         if (this.log) {
           console.log(
-            `[FileOverridePlugin] Overriding "${absoluteSourcePath}" with "${overrideFilePath}"`
+            `[FileOverridePlugin] Overriding "${absoluteSourcePath}" with "${overrideFilePath}"`,
           );
         }
 
@@ -123,9 +123,9 @@ export class FileOverridePlugin {
           request,
           context,
           {},
-          callback
+          callback,
         );
-      }
+      },
     );
   }
 }

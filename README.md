@@ -44,7 +44,7 @@ const nextConfig = {
       new FileOverridePlugin({
         sourcePath: "node_modules/ui-kit/src/components",
         overridePath: "./src/components",
-      })
+      }),
     );
 
     return config;
