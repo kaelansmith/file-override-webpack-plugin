@@ -18,3 +18,4 @@ export declare class FileOverridePlugin {
     private doesFileExist;
     apply(resolver: Resolver): void;
 }
+//# sourceMappingURL=FileOverridePlugin.d.ts.map
