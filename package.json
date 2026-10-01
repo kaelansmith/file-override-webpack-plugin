@@ -18,7 +18,9 @@
     "build-ts": "tsc -p tsconfig.json",
     "clean": "rm -rf .turbo && rm -rf dist",
     "clean:modules": "rm -rf node_modules",
-    "typecheck": "tsc --noEmit -p tsconfig.json"
+    "typecheck": "tsc --noEmit -p tsconfig.json",
+    "format": "oxfmt --write .",
+    "format:check": "oxfmt --check ."
   },
   "repository": {
     "type": "git",
@@ -40,8 +42,8 @@
   "homepage": "https://github.com/kaelansmith/file-override-webpack-plugin#readme",
   "devDependencies": {
     "@types/node": "^18.19.130",
-    "tsc-watch": "^5.0.3",
-    "typescript": "^5.3.2"
+    "typescript": "7.0.2",
+    "oxfmt": "0.71.0"
   },
   "peerDependencies": {
     "webpack": ">=4.x"
