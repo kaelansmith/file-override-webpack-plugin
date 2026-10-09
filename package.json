@@ -1,7 +1,7 @@
 {
   "name": "file-override-webpack-plugin",
   "version": "0.0.1",
-  "description": "A Webpack plugin that enables overriding files/imports from a source folder with matching files from another folder.",
+  "description": "Webpack and Turbopack adapters for overriding imports from a source directory with matching project files.",
   "main": "dist/index.js",
   "types": "dist/index.d.ts",
   "type": "module",
@@ -10,12 +10,20 @@
       "require": "./dist/index.js",
       "import": "./dist/index.js",
       "types": "./dist/index.d.ts"
-    }
+    },
+    "./turbopack": {
+      "types": "./dist/turbopack.d.ts",
+      "import": "./dist/turbopack.js"
+    },
+    "./turbopack-loader": "./dist/turbopack-loader.cjs"
   },
   "scripts": {
     "dev": "tsc -p tsconfig.json -w --preserveWatchOutput",
     "build": "npm run build-ts",
     "build-ts": "tsc -p tsconfig.json",
+    "test": "npm run build && node --test tests/*.test.cjs",
+    "test:webpack": "npm run build && node --test tests/webpack.test.cjs",
+    "test:turbopack": "npm run build && node --test tests/turbopack.test.cjs",
     "clean": "rm -rf .turbo && rm -rf dist",
     "clean:modules": "rm -rf node_modules",
     "typecheck": "tsc --noEmit -p tsconfig.json",
@@ -42,13 +50,25 @@
   "homepage": "https://github.com/kaelansmith/file-override-webpack-plugin#readme",
   "devDependencies": {
     "@types/node": "^18.19.130",
-    "typescript": "7.0.2",
-    "oxfmt": "0.71.0"
+    "enhanced-resolve": "5.20.1",
+    "enhanced-resolve-webpack4": "npm:enhanced-resolve@4.5.0",
+    "oxfmt": "0.71.0",
+    "typescript": "7.0.2"
   },
   "peerDependencies": {
     "webpack": ">=4.x"
   },
+  "peerDependenciesMeta": {
+    "webpack": {
+      "optional": true
+    }
+  },
   "publishConfig": {
     "access": "public"
+  },
+  "dependencies": {
+    "@babel/parser": "7.29.2",
+    "@jridgewell/remapping": "2.3.5",
+    "magic-string": "0.30.21"
   }
 }

@@ -1,12 +1,15 @@
-import * as path from "path";
-import * as fs from "fs";
-import { Resolver, ResolveRequest } from "webpack";
+import * as path from "node:path";
+import type { Resolver, ResolveRequest } from "webpack";
+import { resolvedTargetBase } from "./resolved-target.cjs";
 
-// Define the plugin options
+// Native package resolution must bypass every instance until the original is
+// known. Redirected overrides still use the per-instance marker below.
+const resolvingOriginal = Symbol("FileOverridePlugin.original");
+
 export type FileOverridePluginOptions = {
-  /** Any uniquely-identifiable portion of the path to your source folder/directory (not a relative or absolute path; i.e. instead of "../../path" just write "/path"). eg. "node_modules/ui-kit/src/components" */
+  /** A unique sequence of directory names in the source path, matched literally at directory boundaries. eg. "node_modules/ui-kit/src/components". An absolute source path is also supported. */
   sourcePath: string;
-  /** The path to your override folder/directory (relative to your webpack config). eg. "./src/components" */
+  /** The path to your override folder/directory (relative to the current working directory). eg. "./src/components" */
   overridePath: string;
   /** Array of file extensions to check (optional). Default: ["tsx", "ts", "js", "jsx"] */
   fileExtensions?: string[];
@@ -14,11 +17,33 @@ export type FileOverridePluginOptions = {
   log?: boolean;
 };
 
+// Match complete directory names literally. A source fragment may include a
+// leading/trailing separator, and must not match similarly named sibling folders.
+function sourceDirectory(issuerDir: string, sourcePath: string) {
+  const directories = issuerDir.split(path.sep);
+  const sourceDirectories = path
+    .normalize(sourcePath)
+    .split(path.sep)
+    .filter(Boolean);
+  if (!sourceDirectories.length) return;
+  for (let end = directories.length; end >= sourceDirectories.length; end--) {
+    const start = end - sourceDirectories.length;
+    if (
+      sourceDirectories.every(
+        (directory, i) => directory === directories[start + i],
+      )
+    ) {
+      return directories.slice(0, end).join(path.sep);
+    }
+  }
+}
+
 export class FileOverridePlugin {
   private sourcePath: string;
   private overridePath: string;
   private fileExtensions: string[];
   private log: boolean;
+  private readonly processed = Symbol("FileOverridePlugin");
 
   constructor(options: FileOverridePluginOptions) {
     this.sourcePath = options.sourcePath;
@@ -27,25 +52,56 @@ export class FileOverridePlugin {
     this.log = options.log ?? false;
   }
 
-  private doesFileExist(filePath: string): boolean {
-    for (const ext of this.fileExtensions) {
-      // Check existance of the file with the extension
-      const completeFilePath = `${filePath}.${ext}`;
-      if (fs.existsSync(completeFilePath)) {
-        const stats = fs.statSync(completeFilePath);
-        if (stats.isFile()) return true;
-      }
+  private overrideBase(
+    importPath: string,
+    issuerDir: string,
+  ): string | undefined {
+    if (!importPath.startsWith(".") && !path.isAbsolute(importPath)) return;
+    const sourceDir = sourceDirectory(issuerDir, this.sourcePath);
+    if (!sourceDir) return;
+    const target = path.resolve(issuerDir, importPath);
+    const relative = path.relative(sourceDir, target);
+    if (
+      !relative ||
+      relative === ".." ||
+      relative.startsWith(`..${path.sep}`) ||
+      path.isAbsolute(relative)
+    )
+      return;
+    return path.resolve(process.cwd(), this.overridePath, relative);
+  }
 
-      // Check if filePath is a directory with index file inside (e.g., Dialog/index.tsx)
-      const indexFilePath = path.join(filePath, `index.${ext}`);
-      if (fs.existsSync(indexFilePath)) {
-        const stats = fs.statSync(indexFilePath);
-        if (stats.isFile()) return true;
-      }
-    }
-
-    // If no file was found, return false
-    return false;
+  private findOverride(
+    resolver: Resolver,
+    filePath: string,
+    context: any,
+    callback: (error?: NodeJS.ErrnoException, filename?: string) => void,
+  ) {
+    const candidates = this.fileExtensions.flatMap((extension) => {
+      const ext = extension.replace(/^\./, "");
+      return [`${filePath}.${ext}`, path.join(filePath, `index.${ext}`)];
+    });
+    const next = (index: number) => {
+      const candidate = candidates[index];
+      if (!candidate) return callback();
+      // Use Webpack's filesystem, which may be cached or virtual, rather than
+      // checking the host filesystem independently of the resolver.
+      resolver.fileSystem.stat(candidate, (error, stats) => {
+        if (error && error.code !== "ENOENT" && error.code !== "ENOTDIR") {
+          return callback(error);
+        }
+        if (!error && stats?.isFile()) {
+          context.fileDependencies?.add(candidate);
+          return callback(undefined, candidate);
+        }
+        // Webpack 4 uses `missing`; Webpack 5 uses `missingDependencies`.
+        // Recording failed probes lets watch mode notice newly added overrides.
+        context.missing?.add(candidate);
+        context.missingDependencies?.add(candidate);
+        next(index + 1);
+      });
+    };
+    next(0);
   }
 
   apply(resolver: Resolver) {
@@ -56,14 +112,20 @@ export class FileOverridePlugin {
         context: any,
         callback: (err?: Error, result?: any) => void,
       ) => {
-        // Bypass the resolver if already processed
-        if ((request as any)._fileOverrideResolveProcessed) return callback();
-
-        // Mark the request to prevent infinite recursion
-        (request as any)._fileOverrideResolveProcessed = true;
-
+        if (
+          (request as any)[this.processed] ||
+          (request as any)[resolvingOriginal]
+        )
+          return callback();
         const importPath = request.request;
-        const issuerPath = request.context.issuer || "";
+        const issuerPath = request.context?.issuer;
+        if (
+          typeof importPath !== "string" ||
+          typeof issuerPath !== "string" ||
+          !issuerPath
+        ) {
+          return callback();
+        }
         const issuerDir = path.dirname(issuerPath);
         const issuerFileName = path.basename(issuerPath);
 
@@ -84,46 +146,68 @@ export class FileOverridePlugin {
           return callback();
         }
 
-        // Ensure the import/request originated from within the source folder (TODO: consider whether this should be an optional enforcement)
-        if (!issuerDir.includes(this.sourcePath)) return callback();
-
-        // Resolve the absolute path of the requested file
-        const absoluteSourcePath = importPath.startsWith(".")
-          ? path.resolve(issuerDir, importPath)
-          : importPath;
-
-        // Ensure the requested file is from the source folder
-        if (!absoluteSourcePath.includes(this.sourcePath)) return callback();
-
-        // Get the file's path relative to the source folder
-        const relativeSourcePath = absoluteSourcePath.replace(
-          new RegExp(`^.*${this.sourcePath}/`),
-          "",
-        );
-
-        // Check for an override in the override folder
-        const overrideFilePath = path.resolve(
-          process.cwd(),
-          this.overridePath,
-          relativeSourcePath,
-        );
-
-        if (!this.doesFileExist(overrideFilePath)) return callback();
-
-        if (this.log) {
-          console.log(
-            `[FileOverridePlugin] Overriding "${absoluteSourcePath}" with "${overrideFilePath}"`,
+        if (!sourceDirectory(issuerDir, this.sourcePath)) return callback();
+        const tryOverride = (target: string) => {
+          const overrideBase = this.overrideBase(target, issuerDir);
+          if (!overrideBase) return callback();
+          this.findOverride(
+            resolver,
+            overrideBase,
+            context,
+            (error, overrideFilePath) => {
+              if (error) return callback(error);
+              if (!overrideFilePath) return callback();
+              const absoluteSourcePath = path.resolve(issuerDir, target);
+              const message = `[FileOverridePlugin] Overriding "${absoluteSourcePath}" with "${overrideFilePath}"`;
+              if (this.log) console.log(message);
+              // Only the redirected request is marked, and only for this instance.
+              // Fallthrough requests remain available to other resolver plugins.
+              const redirected = {
+                ...request,
+                request: overrideFilePath,
+                [this.processed]: true,
+              };
+              return resolver.doResolve(
+                resolver.hooks.resolve,
+                redirected,
+                message,
+                context,
+                callback,
+              );
+            },
           );
+        };
+        if (importPath.startsWith(".") || path.isAbsolute(importPath)) {
+          return tryOverride(importPath);
         }
-
-        // modify the request object with the overriden file path:
-        request.request = overrideFilePath;
+        // Enter after ParsePlugin rather than recursively resolving the same
+        // request on `resolve`. This delegates aliases/exports/conditions to
+        // Webpack's resolver without triggering its recursion guard.
+        const parsed = resolver.parse(importPath);
+        if (!parsed) return callback();
         return resolver.doResolve(
-          resolver.hooks.resolve,
-          request,
+          resolver.getHook("parsed-resolve"),
+          {
+            ...request,
+            ...parsed,
+            fullySpecified:
+              (resolver as any).options?.fullySpecified ??
+              (request as any).fullySpecified,
+            [resolvingOriginal]: true,
+          },
+          "resolve original module before checking file overrides",
           context,
-          {},
-          callback,
+          (error, original) => {
+            if (error) return callback(error);
+            if (typeof original?.path !== "string") return callback();
+            return tryOverride(
+              resolvedTargetBase(
+                original.path,
+                importPath,
+                this.fileExtensions,
+              ),
+            );
+          },
         );
       },
     );
