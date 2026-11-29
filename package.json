@@ -1,7 +1,7 @@
 {
   "name": "file-override-webpack-plugin",
   "version": "0.0.1",
-  "description": "Webpack and Turbopack adapters for overriding imports from a source directory with matching project files.",
+  "description": "Webpack, Turbopack and Vite adapters for overriding imports from a source directory with matching project files.",
   "main": "dist/index.js",
   "types": "dist/index.d.ts",
   "type": "module",
@@ -15,7 +15,11 @@
       "types": "./dist/turbopack.d.ts",
       "import": "./dist/turbopack.js"
     },
-    "./turbopack-loader": "./dist/turbopack-loader.cjs"
+    "./turbopack-loader": "./dist/turbopack-loader.cjs",
+    "./vite": {
+      "types": "./dist/vite.d.ts",
+      "import": "./dist/vite.js"
+    }
   },
   "scripts": {
     "dev": "tsc -p tsconfig.json -w --preserveWatchOutput",
@@ -53,13 +57,18 @@
     "enhanced-resolve": "5.20.1",
     "enhanced-resolve-webpack4": "npm:enhanced-resolve@4.5.0",
     "oxfmt": "0.71.0",
-    "typescript": "7.0.2"
+    "typescript": "7.0.2",
+    "vite": "^8.3.8"
   },
   "peerDependencies": {
-    "webpack": ">=4.x"
+    "webpack": ">=4.x",
+    "vite": ">=6"
   },
   "peerDependenciesMeta": {
     "webpack": {
+      "optional": true
+    },
+    "vite": {
       "optional": true
     }
   },
