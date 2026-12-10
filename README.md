@@ -157,3 +157,18 @@ loader harness; actual Next.js runtime and HMR verification is separate.
 ## Contributing
 
 Contributions are welcome! If you encounter any issues or have suggestions for improvements, feel free to open an issue or submit a pull request.
+
+## Vite and Astro
+
+Register the Vite adapter in `plugins` (or `vite.plugins` in Astro). Both directories must exist.
+
+```js
+import { fileOverrides } from "file-override-webpack-plugin/vite";
+
+const plugin = fileOverrides({
+  sourcePath: "/absolute/path/to/shared/dist",
+  overridePath: "/absolute/path/to/project/src",
+});
+```
+
+Imports originating inside the shared directory select a matching project file. Project wrappers can import the original shared component. Resolved package exports, directory indexes and explicit extensions follow the same conventions as the other adapters.
